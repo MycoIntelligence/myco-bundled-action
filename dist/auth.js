@@ -7,8 +7,8 @@ async function main() {
   const controlPlaneUrl = (
     process.env.CONTROL_PLANE_URL ||
     process.env.MYCO_CONTROL_PLANE_URL ||
-    'https://myco-deploy.onrender.com'
-  ).replace(/\/+$/, '');
+    'https://myco-backend-8t13.onrender.com'
+  ).trim().replace(/\/+$/, '');
   const audience =
     process.env.OIDC_AUDIENCE ||
     process.env.MYCO_OIDC_AUDIENCE ||
