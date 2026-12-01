@@ -1,4 +1,4 @@
-# Pushes main and moves the v1 tag to point at it in one step -- this is the
+# Pushes main and moves the v2 tag to point at it in one step -- this is the
 # step that gets forgotten under a plain "git push", which is exactly what
 # broke a real client integration once already (see README.md's
 # "Publishing an update" section for the incident).
@@ -29,9 +29,9 @@ Write-Host "Pushing main..."
 Invoke-Git -GitArgs @("push", "origin", "main")
 
 $short = git rev-parse --short main
-Write-Host "Moving v1 -> $short..."
-Invoke-Git -GitArgs @("tag", "-f", "v1", "main")
-Invoke-Git -GitArgs @("push", "origin", "v1", "--force")
+Write-Host "Moving v2 -> $short..."
+Invoke-Git -GitArgs @("tag", "-f", "v2", "main")
+Invoke-Git -GitArgs @("push", "origin", "v2", "--force")
 
 $msg = git log -1 --format=%s main
-Write-Host "Done. v1 now points at $short ($msg)."
+Write-Host "Done. v2 now points at $short ($msg)."
