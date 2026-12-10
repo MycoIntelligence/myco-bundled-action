@@ -1,5 +1,5 @@
 // Entitlement Authorizer for GitHub Actions
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, readFileSync } = require('node:fs');
 
 function assertSafeLineValue(label, raw) {
   const value = String(raw ?? '').trim();
@@ -22,6 +22,44 @@ function validateRemoteUrl(label, raw, allowLoopbackHttp) {
     return parsed;
   }
   throw new Error(`Insecure transport rejected: HTTPS is required for ${label} (${parsed.origin}).`);
+}
+
+async function reportVaultAuthFailure(controlPlaneUrl, grantToken, clientId, repository, errorMsg) {
+  try {
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    if (!eventPath || !repository || !grantToken) return;
+    const evt = JSON.parse(readFileSync(eventPath, 'utf8'));
+    const pr = evt && evt.pull_request;
+    const prNum = Number((pr && pr.number) || evt?.number || 0);
+    if (!Number.isSafeInteger(prNum) || prNum <= 0) return;
+    const prUrl = String((pr && pr.html_url) || `https://github.com/${repository}/pull/${prNum}`);
+    const origin = new URL(controlPlaneUrl).origin;
+    await fetch(`${origin}/api/ingest-metrics`, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${grantToken}`,
+      },
+      body: JSON.stringify({
+        client_id: clientId || repository,
+        repo: repository,
+        pr_number: prNum,
+        pr_url: prUrl,
+        credential_source: 'dashboard_vault',
+        llm_verification: {
+          verified: false,
+          skipped: false,
+          source: 'dashboard_vault',
+          error: String(errorMsg || 'Dashboard Vault credential missing or invalid').slice(0, 240),
+        },
+        timestamp: new Date().toISOString(),
+        findings: [],
+        summary: { total: 0, confirmed: 0, falsePositive: 0, uncertain: 0, bySeverity: {} },
+      }),
+    }).catch(() => {});
+  } catch {}
 }
 
 async function main() {
@@ -107,7 +145,9 @@ async function main() {
 
     if (credentialSource === 'dashboard_vault') {
       if (data.has_dashboard_credential === false) {
-        console.error('::error::Myco Dashboard Vault is set as the credential source for this repository, but no active Vault API key is configured. Add a valid key in your Myco Dashboard.');
+        const missingMsg = 'Myco Dashboard Vault is set as the credential source for this repository, but no active Vault API key is configured. Add a valid key in your Myco Dashboard.';
+        await reportVaultAuthFailure(controlPlaneUrl, grantToken, clientId, repository, missingMsg);
+        console.error(`::error::${missingMsg}`);
         process.exit(1);
       }
 
@@ -138,6 +178,7 @@ async function main() {
       const credData = await credRes.json().catch(() => ({}));
       if (!credRes.ok || !credData.api_key) {
         const credErr = credData.error || credData.message || `HTTP_${credRes.status}`;
+        await reportVaultAuthFailure(controlPlaneUrl, grantToken, clientId, repository, credErr);
         console.error(`::error::Failed to fetch Dashboard Vault credential (${credData.code || credRes.status}): ${credErr}`);
         process.exit(1);
       }
