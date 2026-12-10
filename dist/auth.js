@@ -1,13 +1,21 @@
 // Entitlement Authorizer for GitHub Actions
 const { appendFileSync } = require('node:fs');
 
+function assertSafeLineValue(label, raw) {
+  const value = String(raw ?? '').trim();
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error(`Invalid control characters in ${label}`);
+  }
+  return value;
+}
+
 async function main() {
   const oidcUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
   const oidcToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
   const controlPlaneUrl = (
     process.env.CONTROL_PLANE_URL ||
     process.env.MYCO_CONTROL_PLANE_URL ||
-    'https://myco-backend-8t13.onrender.com'
+    'https://app.mycointelligence.com'
   ).trim().replace(/\/+$/, '');
   const audience =
     process.env.OIDC_AUDIENCE ||
@@ -58,28 +66,100 @@ async function main() {
       process.exit(1);
     }
 
-    const grantToken = data.grant_token;
-    const clientId = data.customer_id || data.client_id;
+    const grantToken = assertSafeLineValue('grant_token', data.grant_token);
+    const clientId = assertSafeLineValue('client_id', data.customer_id || data.client_id);
 
     if (!grantToken || !clientId) {
       throw new Error('Invalid authorization grant: missing grant_token or client_id');
     }
 
-    // Mask secret grant token
+    // Mask secret grant token immediately
     console.log(`::add-mask::${grantToken}`);
+
+    const credentialSource =
+      data.credential_source === 'dashboard_vault' ? 'dashboard_vault' : 'github_secrets';
+
+    const envLines = [
+      `METRICS_API_KEY=${grantToken}`,
+      `CLIENT_ID=${clientId}`,
+      `METRICS_ENDPOINT=${assertSafeLineValue('controlPlaneUrl', controlPlaneUrl)}/api/ingest-metrics`,
+      `MYCO_METRICS_ENDPOINT=${assertSafeLineValue('controlPlaneUrl', controlPlaneUrl)}/api/ingest-metrics`,
+      `MYCO_CREDENTIAL_SOURCE=${credentialSource}`,
+    ];
+
+    if (credentialSource === 'dashboard_vault') {
+      if (data.has_dashboard_credential === false) {
+        console.error('::error::Myco Dashboard Vault is set as the credential source for this repository, but no active Vault API key is configured. Add a valid key in your Myco Dashboard.');
+        process.exit(1);
+      }
+
+      const controlPlaneOrigin = new URL(controlPlaneUrl).origin;
+      const credPath = typeof data.runner_credential_url === 'string' && data.runner_credential_url.trim()
+        ? data.runner_credential_url.trim()
+        : '/api/v1/runner/llm-credential';
+      const credUrl = new URL(credPath, `${controlPlaneOrigin}/`);
+      if (credUrl.origin !== controlPlaneOrigin) {
+        throw new Error('Refusing runner credential URL outside the configured Myco Control Plane origin.');
+      }
+
+      const credRes = await fetch(credUrl.toString(), {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${grantToken}`,
+          'X-GitHub-OIDC-Token': rawToken,
+        },
+        body: JSON.stringify({
+          repository,
+          ...(runId ? { run_id: runId } : {}),
+        }),
+      });
+
+      const credData = await credRes.json().catch(() => ({}));
+      if (!credRes.ok || !credData.api_key) {
+        const credErr = credData.error || credData.message || `HTTP_${credRes.status}`;
+        console.error(`::error::Failed to fetch Dashboard Vault credential (${credData.code || credRes.status}): ${credErr}`);
+        process.exit(1);
+      }
+
+      const vaultApiKey = assertSafeLineValue('api_key', credData.api_key);
+      // Mask ephemeral decrypted LLM key immediately before writing env or logging anything else
+      console.log(`::add-mask::${vaultApiKey}`);
+
+      const rawProvider = assertSafeLineValue('provider', credData.provider || data.llm_provider || 'openai').toLowerCase();
+      const normalizedProvider = rawProvider === 'xai' ? 'grok' : rawProvider;
+      const vaultModel = credData.model_override ? assertSafeLineValue('model_override', credData.model_override) : '';
+      const vaultBaseUrl = credData.base_url ? assertSafeLineValue('base_url', credData.base_url) : '';
+
+      envLines.push(`MYCO_VAULT_API_KEY=${vaultApiKey}`);
+      envLines.push(`MYCO_VAULT_PROVIDER=${normalizedProvider}`);
+
+      if (normalizedProvider === 'anthropic') {
+        if (vaultModel) envLines.push(`MYCO_VAULT_ANTHROPIC_MODEL=${vaultModel}`);
+        if (vaultBaseUrl) envLines.push(`MYCO_VAULT_ANTHROPIC_BASE_URL=${vaultBaseUrl}`);
+      } else if (normalizedProvider === 'grok') {
+        if (vaultModel) envLines.push(`MYCO_VAULT_GROK_MODEL=${vaultModel}`);
+        if (vaultBaseUrl) envLines.push(`MYCO_VAULT_GROK_BASE_URL=${vaultBaseUrl}`);
+      } else if (normalizedProvider === 'groq') {
+        if (vaultModel) envLines.push(`MYCO_VAULT_GROQ_MODEL=${vaultModel}`);
+        if (vaultBaseUrl) envLines.push(`MYCO_VAULT_GROQ_BASE_URL=${vaultBaseUrl}`);
+      } else {
+        if (vaultModel) envLines.push(`MYCO_VAULT_LITELLM_MODEL=${vaultModel}`);
+        if (vaultBaseUrl) envLines.push(`MYCO_VAULT_LITELLM_BASE_URL=${vaultBaseUrl}`);
+      }
+      console.log(`🔐 Ephemeral Dashboard Vault credential loaded cleanly for ${repository} (provider: ${normalizedProvider}).`);
+    }
 
     if (process.env.GITHUB_OUTPUT) {
       appendFileSync(
         process.env.GITHUB_OUTPUT,
-        `grant=${grantToken}\nclient_id=${clientId}\nmetrics_endpoint=${controlPlaneUrl}/api/ingest-metrics\n`
+        `grant=${grantToken}\nclient_id=${clientId}\nmetrics_endpoint=${assertSafeLineValue('controlPlaneUrl', controlPlaneUrl)}/api/ingest-metrics\ncredential_source=${credentialSource}\n`
       );
     }
 
     if (process.env.GITHUB_ENV) {
-      appendFileSync(
-        process.env.GITHUB_ENV,
-        `METRICS_API_KEY=${grantToken}\nCLIENT_ID=${clientId}\nMETRICS_ENDPOINT=${controlPlaneUrl}/api/ingest-metrics\nMYCO_METRICS_ENDPOINT=${controlPlaneUrl}/api/ingest-metrics\n`
-      );
+      appendFileSync(process.env.GITHUB_ENV, `${envLines.join('\n')}\n`);
     }
 
     console.log(`✅ Myco review access authorized for ${repository} (Customer ID: ${clientId})`);

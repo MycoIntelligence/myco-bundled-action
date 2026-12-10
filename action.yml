@@ -184,6 +184,7 @@ runs:
   using: 'composite'
   steps:
     - name: Authorize with Myco Control Plane
+      id: auth
       shell: bash
       env:
         CONTROL_PLANE_URL: ${{ inputs.control_plane_url || env.CONTROL_PLANE_URL || env.MYCO_CONTROL_PLANE_URL }}
@@ -209,20 +210,21 @@ runs:
       run: node "${{ github.action_path }}/dist/index.js"
       env:
         PR_LINK: ${{ inputs.pr_link }}
-        LLM_PROVIDER: ${{ inputs.llm_provider }}
-        API_KEY: ${{ inputs.api_key }}
+        LLM_PROVIDER: ${{ env.MYCO_VAULT_PROVIDER || inputs.llm_provider || env.LLM_PROVIDER }}
+        LLM_MODEL: ${{ env.LLM_MODEL }}
+        API_KEY: ${{ env.MYCO_VAULT_API_KEY || inputs.api_key }}
         GROQ_API_KEY: ${{ inputs.groq_api_key }}
-        GROQ_MODEL: ${{ inputs.groq_model }}
-        GROQ_BASE_URL: ${{ inputs.groq_base_url }}
+        GROQ_MODEL: ${{ env.MYCO_VAULT_GROQ_MODEL || inputs.groq_model || env.LLM_MODEL }}
+        GROQ_BASE_URL: ${{ env.MYCO_VAULT_GROQ_BASE_URL || inputs.groq_base_url }}
         GROK_API_KEY: ${{ inputs.grok_api_key }}
-        GROK_MODEL: ${{ inputs.grok_model }}
-        GROK_BASE_URL: ${{ inputs.grok_base_url }}
+        GROK_MODEL: ${{ env.MYCO_VAULT_GROK_MODEL || inputs.grok_model || env.LLM_MODEL }}
+        GROK_BASE_URL: ${{ env.MYCO_VAULT_GROK_BASE_URL || inputs.grok_base_url }}
         LITELLM_API_KEY: ${{ inputs.litellm_api_key }}
-        LITELLM_BASE_URL: ${{ inputs.litellm_base_url }}
-        LITELLM_MODEL: ${{ inputs.litellm_model }}
+        LITELLM_BASE_URL: ${{ env.MYCO_VAULT_LITELLM_BASE_URL || inputs.litellm_base_url }}
+        LITELLM_MODEL: ${{ env.MYCO_VAULT_LITELLM_MODEL || env.LLM_MODEL || inputs.litellm_model }}
         ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
-        ANTHROPIC_MODEL: ${{ inputs.anthropic_model }}
-        ANTHROPIC_BASE_URL: ${{ inputs.anthropic_base_url }}
+        ANTHROPIC_MODEL: ${{ env.MYCO_VAULT_ANTHROPIC_MODEL || inputs.anthropic_model || env.LLM_MODEL }}
+        ANTHROPIC_BASE_URL: ${{ env.MYCO_VAULT_ANTHROPIC_BASE_URL || inputs.anthropic_base_url }}
         ANTHROPIC_WORKSPACE_ID: ${{ inputs.anthropic_workspace_id }}
         VALIDATOR_MODEL: ${{ inputs.validator_model }}
         GITHUB_TOKEN: ${{ inputs.github_token }}
