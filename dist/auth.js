@@ -15,7 +15,7 @@ async function main() {
   const controlPlaneUrl = (
     process.env.CONTROL_PLANE_URL ||
     process.env.MYCO_CONTROL_PLANE_URL ||
-    'https://myco-backend-8t13.onrender.com'
+    'https://app.mycointelligence.com'
   ).trim().replace(/\/+$/, '');
   const audience =
     process.env.OIDC_AUDIENCE ||
@@ -141,6 +141,9 @@ async function main() {
       } else if (normalizedProvider === 'grok') {
         if (vaultModel) envLines.push(`MYCO_VAULT_GROK_MODEL=${vaultModel}`);
         if (vaultBaseUrl) envLines.push(`MYCO_VAULT_GROK_BASE_URL=${vaultBaseUrl}`);
+      } else if (normalizedProvider === 'groq') {
+        if (vaultModel) envLines.push(`MYCO_VAULT_GROQ_MODEL=${vaultModel}`);
+        if (vaultBaseUrl) envLines.push(`MYCO_VAULT_GROQ_BASE_URL=${vaultBaseUrl}`);
       } else {
         if (vaultModel) envLines.push(`MYCO_VAULT_LITELLM_MODEL=${vaultModel}`);
         if (vaultBaseUrl) envLines.push(`MYCO_VAULT_LITELLM_BASE_URL=${vaultBaseUrl}`);
