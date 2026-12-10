@@ -9,6 +9,21 @@ function assertSafeLineValue(label, raw) {
   return value;
 }
 
+function validateRemoteUrl(label, raw, allowLoopbackHttp) {
+  let parsed;
+  try {
+    parsed = new URL(String(raw ?? '').trim());
+  } catch {
+    throw new Error(`Invalid ${label} URL.`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+  if (parsed.protocol === 'https:' || (allowLoopbackHttp && parsed.protocol === 'http:' && isLoopback)) {
+    return parsed;
+  }
+  throw new Error(`Insecure transport rejected: HTTPS is required for ${label} (${parsed.origin}).`);
+}
+
 async function main() {
   const oidcUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
   const oidcToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
@@ -30,11 +45,13 @@ async function main() {
   }
 
   try {
-    const url = new URL(oidcUrl);
+    validateRemoteUrl('controlPlaneUrl', controlPlaneUrl, true);
+    const url = validateRemoteUrl('ACTIONS_ID_TOKEN_REQUEST_URL', oidcUrl, false);
     url.searchParams.set('audience', audience);
 
     const oidcRes = await fetch(url, {
       redirect: 'error',
+      signal: AbortSignal.timeout(15000),
       headers: { Authorization: `Bearer ${oidcToken}` },
     });
 
@@ -48,6 +65,7 @@ async function main() {
     const authRes = await fetch(`${controlPlaneUrl}/api/v1/entitlements/authorize`, {
       method: 'POST',
       redirect: 'error',
+      signal: AbortSignal.timeout(15000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         oidc_token: rawToken,
@@ -105,6 +123,7 @@ async function main() {
       const credRes = await fetch(credUrl.toString(), {
         method: 'POST',
         redirect: 'error',
+        signal: AbortSignal.timeout(15000),
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${grantToken}`,
