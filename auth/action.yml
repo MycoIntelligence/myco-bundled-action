@@ -20,6 +20,9 @@ outputs:
   metrics_endpoint:
     description: 'Metrics ingestion endpoint'
     value: ${{ steps.auth.outputs.metrics_endpoint }}
+  credential_source:
+    description: 'Resolved credential source (github_secrets or dashboard_vault)'
+    value: ${{ steps.auth.outputs.credential_source }}
 runs:
   using: 'composite'
   steps:
