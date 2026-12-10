@@ -30,8 +30,8 @@ runs:
       id: auth
       shell: bash
       env:
-        MYCO_CONTROL_PLANE_URL: ${{ inputs.control_plane_url }}
-        CONTROL_PLANE_URL: ${{ inputs.control_plane_url }}
-        MYCO_OIDC_AUDIENCE: ${{ inputs.oidc_audience }}
-        OIDC_AUDIENCE: ${{ inputs.oidc_audience }}
+        MYCO_CONTROL_PLANE_URL: ${{ inputs.control_plane_url || env.MYCO_CONTROL_PLANE_URL || env.CONTROL_PLANE_URL }}
+        CONTROL_PLANE_URL: ${{ inputs.control_plane_url || env.CONTROL_PLANE_URL || env.MYCO_CONTROL_PLANE_URL }}
+        MYCO_OIDC_AUDIENCE: ${{ inputs.oidc_audience || env.MYCO_OIDC_AUDIENCE || env.OIDC_AUDIENCE }}
+        OIDC_AUDIENCE: ${{ inputs.oidc_audience || env.OIDC_AUDIENCE || env.MYCO_OIDC_AUDIENCE }}
       run: node "${{ github.action_path }}/index.js"
